@@ -1,0 +1,9 @@
+# Prometheus раз в 15 секунд забирает метрики с нашего API
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: riot-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]   # имя сервиса из docker-compose

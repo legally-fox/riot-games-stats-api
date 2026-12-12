@@ -1,0 +1,7 @@
+# Говорит Grafana загрузить дашборды из папки /var/lib/grafana/dashboards
+apiVersion: 1
+providers:
+  - name: riot-api
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,78 @@
+# Пайплайн: проверка кода -> тесты -> сборка -> деплой -> smoke-проверка
+# Если любая стадия падает, следующие не запускаются.
+
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+  - smoke
+
+variables:
+  # Имя образа: адрес в GitLab Registry + короткий хэш коммита
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+# ---------- Машина №1 (тег build): проверка и сборка ----------
+
+lint:
+  stage: lint
+  tags: [build]
+  image: python:3.13-slim
+  script:
+    - pip install --quiet flake8
+    - flake8 app tests          # настройки в файле .flake8
+
+test:
+  stage: test
+  tags: [build]
+  image: python:3.13-slim
+  variables:
+    # Тестовые значения, чтобы приложение могло импортироваться.
+    # Настоящие секреты в тестах не нужны.
+    RIOT_API_KEY: "test-key"
+    DATABASE_URL: "postgresql+psycopg2://user:pass@localhost:5432/test_db"
+  script:
+    - pip install --quiet -r requirements-dev.txt
+    - pytest -v
+
+build:
+  stage: build
+  tags: [build]
+  image: docker:27              # docker-клиент; демон берётся с машины №1
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build -t "$IMAGE" .
+    - docker push "$IMAGE"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# ---------- Машина №2 (тег deploy): запуск приложения ----------
+
+deploy:
+  stage: deploy
+  tags: [deploy]
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # ENV_FILE - переменная GitLab типа File: содержимое боевого .env
+    - cp "$ENV_FILE" .env
+    - export API_IMAGE="$IMAGE"
+    - docker compose pull api
+    - docker compose up -d --remove-orphans
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+smoke:
+  stage: smoke
+  tags: [deploy]
+  script:
+    # До 12 попыток по 5 секунд ждём ответ /health
+    - |
+      for i in $(seq 1 12); do
+        if curl -fsS http://localhost:8000/health; then
+          echo; echo "Smoke-проверка пройдена"; exit 0
+        fi
+        echo "Попытка $i: сервис ещё не отвечает, жду..."; sleep 5
+      done
+      echo "Сервис не ответил на /health"; docker compose ps; exit 1
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
