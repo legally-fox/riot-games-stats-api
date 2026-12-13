@@ -3,6 +3,16 @@ Backend-сервис для получения и хранения игрово�
 
 Приложение использует локальное хранилище для сохранения информации об игроках и матчах. Полные JSON-ответы матчей сохраняются в базе данных, что позволяет повторно использовать ранее полученные данные без необходимости каждый раз запрашивать полную информацию у Riot Games API.
 
+## Содержание
+- [Стек технологий](#стек-технологий)
+- [Структура проекта](#структура-проекта)
+- [Быстрый старт через Docker Compose](#быстрый-старт-через-docker-compose)
+- [Эндпоинты API](#эндпоинты-api)
+- [Переменные окружения и секреты](#переменные-окружения-и-секреты)
+- [Тесты и линтер](#тесты-и-линтер)
+- [CI/CD](#cicd)
+- [Мониторинг](#мониторинг)
+
 ## Стек технологий
 - **Язык и фреймворк:** Python 3.13, FastAPI
 - **База данных и ORM:** PostgreSQL 16, SQLAlchemy 2.0
@@ -11,12 +21,15 @@ Backend-сервис для получения и хранения игрово�
 - **Внешний API:** Riot Games API
 - **ASGI-сервер:** Uvicorn
 - **Контейнеризация:** Docker, Docker Compose
+- **CI/CD:** GitLab CI/CD, GitLab Container Registry
+- **Мониторинг:** Prometheus, Grafana, prometheus-fastapi-instrumentator
+- **Тесты и качество кода:** pytest, flake8
 
 ## Структура проекта
 ```
 riot-game-stats-api/
 ├── app/
-│   ├── main.py             # Точка входа FastAPI, регистрация маршрутов и healthcheck
+│   ├── main.py             # Точка входа FastAPI, регистрация маршрутов, healthcheck и метрики /metrics
 │   ├── config.py           # Настройки приложения и загрузка переменных окружения
 │   ├── database.py         # Подключение к PostgreSQL и управление сессиями SQLAlchemy
 │   ├── models.py           # ORM-модели Player, Match и PlayerMatchStat
@@ -25,12 +38,28 @@ riot-game-stats-api/
 │   ├── services.py         # Бизнес-логика поиска, синхронизации и расчёта статистики
 │   └── riot_client.py      # Клиент для взаимодействия с Riot Games API
 │
-├── .env.example            # Шаблон переменных окружения
+├── tests/
+│   └── test_app.py         # Автотесты (pytest)
+│
+├── monitoring/
+│   ├── prometheus.yml              # Конфигурация Prometheus (откуда собирать метрики)
+│   ├── grafana-datasource.yml      # Автоподключение Prometheus к Grafana
+│   ├── grafana-dashboards.yml      # Провайдер дашбордов Grafana
+│   └── grafana-dashboards/
+│       └── riot-api.json           # Готовый дашборд «Riot Stats API»
+│
+├── docs/
+│   └── PART_B_SETUP.md     # Подробная инструкция по настройке CI/CD и раннеров
+│
+├── .gitlab-ci.yml          # Описание CI/CD-пайплайна
+├── .flake8                 # Настройки линтера
+├── .env.example            # Шаблон переменных окружения (без настоящих секретов)
 ├── .gitignore              # Исключения Git
 │
 ├── Dockerfile              # Сборка Docker-образа приложения
-├── docker-compose.yml      # Совместный запуск API и PostgreSQL
-└── requirements.txt        # Зависимости Python
+├── docker-compose.yml      # Совместный запуск API, PostgreSQL, Prometheus и Grafana
+├── requirements.txt        # Зависимости приложения
+└── requirements-dev.txt    # Зависимости для тестов и линтера
 ```
 
 **Основные возможности:**
@@ -41,6 +70,7 @@ riot-game-stats-api/
 5. Расчет статистики игрока: победы, поражения, KDA, процент побед, среднее кол-во убийств и смертей.
 6. Сохранение информации об игроках и матчах в PostgreSQL.
 7. Получение ранее сохраненной статистики без повторного обращения к Riot API.
+8. Экспорт метрик работы сервиса для Prometheus и их визуализация в Grafana.
 
 ## Быстрый старт через Docker Compose
 1. Клонируйте репозиторий и перейдите в директорию проекта:
@@ -49,7 +79,7 @@ git clone <REPOSITORY_URL>
 cd riot-game-stats-api
 ```
 
-2. Создайте файл ```.env``` на основе шаблона ```.env.example``` и заполните учетные данны базы данных:
+2. Создайте файл ```.env``` на основе шаблона ```.env.example``` и заполните учетные данные базы данных, пароль Grafana и API-ключ:
 ```
 cp .env.example .env
 ```
@@ -57,19 +87,24 @@ cp .env.example .env
 
 3. Соберите образ и запустите контейнеры в фоновом режиме:
 ```
-docker-compose up --build -d
+docker compose up --build -d
 ```
 
-При старте контейнер api дожидается готовности PostgreSQL (```service_healthy```) и запускает сервер на порту 8000.
+Порядок запуска контролируется healthcheck-ами: контейнер api дожидается готовности PostgreSQL (```service_healthy```), Prometheus стартует после того, как api стал «здоровым».
 
-4. После запуска откройте интерактивную документацию Swagger UI:
-- **Swagger UI:** http://localhost:8000/docs
-- **ReDoc:** http://localhost:8000/redoc
+4. После запуска доступны:
+
+| Сервис | Адрес | Примечание |
+| - | - | - |
+| Swagger UI | http://localhost:8000/docs | интерактивная документация OpenAPI |
+| ReDoc | http://localhost:8000/redoc | |
+| Prometheus | http://localhost:9090 | раздел Status → Targets |
+| Grafana | http://localhost:3000 | логин `admin`, пароль из `GRAFANA_PASSWORD` |
 
 5. Остановка контейнеров:
 ```
-docker-compose down # Остановить контейнеры, сохранив данные в volume
-docker-compose down -v # Остановить контейнеры и удалить volume с базой данных
+docker compose down # Остановить контейнеры, сохранив данные в volume
+docker compose down -v # Остановить контейнеры и удалить volume с базой данных
 ```
 
 ## Эндпоинты API
@@ -77,7 +112,70 @@ docker-compose down -v # Остановить контейнеры и удали
 | **Метод** | **Путь** | **Описание** |
 | - | - | - |
 | GET | /health | Проверка работоспособности приложения и подключения к PostgreSQL |
+| GET | /metrics | Метрики в формате Prometheus (не входит в Swagger) |
 | POST | /api/v1/players/sync | Поиск игрока и синхронизация последних матчей |
 | GET | /api/v1/players/{game_name}/{tag_line} | Получение сохраненного профиля и статистики игрока |
 | GET | /api/v1/players | Получение списка сохраненных игроков |
 | GET | /api/v1/matches/{match_id} | Получение подробной информации о матче |
+
+## Переменные окружения и секреты
+Пароли, токены и ключи API **не хранятся в репозитории**:
+- файл `.env` добавлен в `.gitignore`;
+- в репозитории лежит только шаблон `.env.example` с заглушками;
+- при деплое через CI/CD содержимое `.env` берётся из защищённой переменной GitLab CI/CD `ENV_FILE` (тип File).
+
+| Переменная | Назначение |
+| - | - |
+| `RIOT_API_KEY` | ключ Riot Games API |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | учётные данные и имя базы данных |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | адрес базы (в compose хост `db`) |
+| `DATABASE_URL` | строка подключения SQLAlchemy (пароль должен совпадать с `POSTGRES_PASSWORD`) |
+| `GRAFANA_PASSWORD` | пароль администратора Grafana |
+
+## Тесты и линтер
+Запуск локально (переменные нужны только для того, чтобы приложение могло импортироваться, реальные секреты в тестах не используются):
+```
+pip install -r requirements-dev.txt
+export RIOT_API_KEY=test DATABASE_URL=postgresql+psycopg2://user:pass@localhost:5432/test_db
+pytest -v
+flake8 app tests
+```
+Тесты проверяют доступность OpenAPI-схемы, эндпоинт `/metrics` и расчёт статистики (винрейт и KDA).
+
+## CI/CD
+Для сборки и деплоя используется **GitLab CI/CD**. Пайплайн описан в файле `.gitlab-ci.yml` и состоит из пяти стадий:
+
+```mermaid
+flowchart LR
+    A[lint<br/>flake8] --> B[test<br/>pytest] --> C[build<br/>docker build + push] --> D[deploy<br/>docker compose up -d] --> E[smoke<br/>GET /health]
+```
+
+| Стадия | Что делает | Где выполняется |
+| - | - | - |
+| `lint` | проверка кода линтером flake8 | машина №1 (тег `build`) |
+| `test` | автотесты pytest | машина №1 (тег `build`) |
+| `build` | сборка Docker-образа и отправка в GitLab Container Registry | машина №1 (тег `build`) |
+| `deploy` | загрузка образа из реестра и запуск `docker compose up -d` | машина №2 (тег `deploy`) |
+| `smoke` | проверка запущенного сервиса запросом к `/health` | машина №2 (тег `deploy`) |
+
+Основные решения:
+- **Две машины.** Сборка и деплой выполняются на разных машинах с помощью двух GitLab Runner: на машине №1 (ноутбук, WSL) работает раннер с тегом `build` (executor `docker`), на машине №2 (виртуальная машина Ubuntu в VMware) — раннер с тегом `deploy` (executor `shell`). Образ приложения передаётся между ними через GitLab Container Registry.
+- **Остановка при ошибках.** Стадии выполняются последовательно: если не прошёл линтер или тесты, пайплайн останавливается, образ не собирается и деплой не выполняется.
+- **Сборка и деплой только из основной ветки.** Для остальных веток выполняются только `lint` и `test`.
+- **Секреты** передаются через GitLab CI/CD Variables (переменная `ENV_FILE`), в репозитории их нет.
+- **Healthcheck и smoke-проверка.** В `docker-compose.yml` у контейнеров `db` и `api` настроены healthcheck, зависимости описаны через `depends_on` с условием `service_healthy`. После деплоя стадия `smoke` до 12 раз с паузой 5 секунд обращается к `/health`; если сервис не ответил, пайплайн завершается с ошибкой.
+
+Подробная пошаговая инструкция по настройке раннеров и переменных: [docs/PART_B_SETUP.md](docs/PART_B_SETUP.md).
+
+## Мониторинг
+Развёрнута система мониторинга из двух компонентов, которые запускаются вместе с приложением через Docker Compose:
+- **Prometheus** каждые 15 секунд собирает метрики с эндпоинта `/metrics` сервиса api (метрики формирует библиотека prometheus-fastapi-instrumentator). Состояние источников видно на странице Status → Targets.
+- **Grafana** автоматически подключается к Prometheus и загружает дашборд **«Riot Stats API»** (настройки лежат в `monitoring/`).
+
+Панели дашборда:
+1. Запросы в секунду по эндпоинтам (`http_requests_total`).
+2. Время ответа, 95-й процентиль (`http_request_duration_highr_seconds`).
+3. Ответы по группам кодов 2xx / 4xx / 5xx.
+4. Доступность API (метрика `up`).
+
+Чтобы на графиках появились данные, выполните несколько запросов через Swagger UI и подождите 15–30 секунд.
