@@ -7,7 +7,6 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    # порт 5432 наружу не публикуем: к базе ходит только контейнер api
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,8 +17,6 @@ services:
 
   api:
     build: .
-    # В CI переменная API_IMAGE указывает на образ из GitLab Registry.
-    # Локально её нет, поэтому образ собирается из Dockerfile.
     image: ${API_IMAGE:-riot-stats-api:local}
     container_name: riot_stats_api
     restart: unless-stopped

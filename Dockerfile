@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 WORKDIR /app
-
+#запрет на создание файлов кэша и чтобы логи были видны сразу
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 COPY requirements.txt .

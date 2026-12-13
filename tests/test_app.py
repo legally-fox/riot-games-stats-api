@@ -8,13 +8,14 @@ from app.services import StatsService
 client = TestClient(app)
 
 
+# доступность документации
 def test_openapi_available():
-    # приложение запускается, документация OpenAPI отдаётся
     response = client.get("/openapi.json")
     assert response.status_code == 200
     assert "/health" in response.json()["paths"]
 
 
+# расчет статистики
 def test_calculate_stats():
     # 2 матча: победа 10/2/5 и поражение 2/4/1
     matches = [
@@ -25,9 +26,10 @@ def test_calculate_stats():
     assert stats.total_matches == 2
     assert stats.wins == 1
     assert stats.winrate_percent == 50.0
-    assert stats.kda_ratio == 3.0  # (12 + 6) / 6
+    assert stats.kda_ratio == 3.0
 
 
+# доступность метрик
 def test_metrics_available():
     # Prometheus забирает метрики именно отсюда
     response = client.get("/metrics")

@@ -48,12 +48,9 @@ riot-game-stats-api/
 │   └── grafana-dashboards/
 │       └── riot-api.json           # Готовый дашборд «Riot Stats API»
 │
-├── docs/
-│   └── PART_B_SETUP.md     # Подробная инструкция по настройке CI/CD и раннеров
-│
 ├── .gitlab-ci.yml          # Описание CI/CD-пайплайна
 ├── .flake8                 # Настройки линтера
-├── .env.example            # Шаблон переменных окружения (без настоящих секретов)
+├── .env.example            # Шаблон переменных окружения
 ├── .gitignore              # Исключения Git
 │
 ├── Dockerfile              # Сборка Docker-образа приложения
@@ -165,7 +162,21 @@ flowchart LR
 - **Секреты** передаются через GitLab CI/CD Variables (переменная `ENV_FILE`), в репозитории их нет.
 - **Healthcheck и smoke-проверка.** В `docker-compose.yml` у контейнеров `db` и `api` настроены healthcheck, зависимости описаны через `depends_on` с условием `service_healthy`. После деплоя стадия `smoke` до 12 раз с паузой 5 секунд обращается к `/health`; если сервис не ответил, пайплайн завершается с ошибкой.
 
-Подробная пошаговая инструкция по настройке раннеров и переменных: [docs/PART_B_SETUP.md](docs/PART_B_SETUP.md).
+### Настройка CI/CD с нуля
+1. Создайте проект в GitLab и отправьте в него код: `git remote add gitlab <URL>`, `git push gitlab main`. В Settings → CI/CD → Runners отключите общие (instance) раннеры.
+2. На каждой машине установите Docker и GitLab Runner (на машине деплоя дополнительно плагин `docker compose` и `curl`), добавьте пользователя `gitlab-runner` в группу `docker`.
+3. В GitLab (Settings → CI/CD → Runners → New project runner) создайте два раннера с тегами `build` и `deploy` и зарегистрируйте их, подставив полученный токен:
+```
+# машина №1 (сборка), тег build
+sudo gitlab-runner register --non-interactive --url https://gitlab.com --token <TOKEN> \
+  --executor docker --docker-image docker:27 \
+  --docker-volumes /var/run/docker.sock:/var/run/docker.sock
+
+# машина №2 (деплой), тег deploy
+sudo gitlab-runner register --non-interactive --url https://gitlab.com --token <TOKEN> --executor shell
+```
+4. В Settings → CI/CD → Variables создайте переменную `ENV_FILE` с типом **File** и содержимым боевого `.env`. Флажок Protect variable снимите, иначе переменная не попадёт в пайплайн незащищённой ветки.
+5. Отправьте коммит в `main`: пайплайн запустится автоматически, после стадии `deploy` сервисы будут доступны на портах 8000 (API), 9090 (Prometheus) и 3000 (Grafana) машины деплоя.
 
 ## Мониторинг
 Развёрнута система мониторинга из двух компонентов, которые запускаются вместе с приложением через Docker Compose:
