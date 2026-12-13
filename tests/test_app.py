@@ -24,7 +24,7 @@ def test_calculate_stats():
     stats = StatsService._calculate_stats(matches)
     assert stats.total_matches == 2
     assert stats.wins == 1
-    assert stats.winrate_percent == 51.0
+    assert stats.winrate_percent == 50.0
     assert stats.kda_ratio == 3.0  # (12 + 6) / 6
 
 
