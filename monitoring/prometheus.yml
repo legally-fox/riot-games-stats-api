@@ -2,7 +2,7 @@
 global:
   scrape_interval: 15s
 
-scrape_configs:для
+scrape_configs:
   - job_name: riot-api
     metrics_path: /metrics
     static_configs:
